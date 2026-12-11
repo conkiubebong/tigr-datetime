@@ -1,0 +1,296 @@
+# tigr-datetime / datetime/__init__.tg
+#
+# Dates and times: ISO 8601 parse/format, Unix timestamp conversion,
+# calendar arithmetic and durations.
+#
+# now() stub: returns 2024-01-01T00:00:00Z (Unix 1704067200).
+# Tigr 0.2.x has no portable syscall for the current time without
+# platform-specific @extern declarations.  Replace with a platform
+# call (e.g. GetSystemTimeAsFileTime on Windows, time(2) on POSIX)
+# when real wall-clock time is needed.
+
+
+# ---------------------------------------------------------------------------
+# Leap year and month-length helpers
+# ---------------------------------------------------------------------------
+
+def is_leap_year(year: int) -> bool:
+    """True when year is a leap year in the proleptic Gregorian calendar."""
+    return (year % 4 == 0 and year % 100 != 0) or (year % 400 == 0)
+
+
+_DAYS_IN_MONTH: list[int] = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+
+def days_in_month(year: int, month: int) -> int:
+    """Days in `month` of `year` (1-based month)."""
+    if month == 2 and is_leap_year(year):
+        return 29
+    return _DAYS_IN_MONTH[month]
+
+
+# ---------------------------------------------------------------------------
+# Civil ↔ days-since-epoch (Howard Hinnant algorithm)
+# ---------------------------------------------------------------------------
+
+def _days_from_civil(year: int, month: int, day: int) -> int:
+    """Days since 1970-01-01; negative for earlier dates."""
+    y: int = year
+    m: int = month
+    if m <= 2:
+        y -= 1
+        m += 9
+    else:
+        m -= 3
+    era: int = y // 400
+    yoe: int = y - era * 400
+    doy: int = (153 * m + 2) // 5 + day - 1
+    doe: int = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+
+def _civil_from_days(z: int) -> list[int]:
+    """Returns [year, month, day] from days since 1970-01-01."""
+    z2: int = z + 719468
+    era: int = z2 // 146097
+    doe: int = z2 - era * 146097
+    yoe: int = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+    y: int = yoe + era * 400
+    doy: int = doe - (365 * yoe + yoe // 4 - yoe // 100)
+    mp: int = (5 * doy + 2) // 153
+    d: int = doy - (153 * mp + 2) // 5 + 1
+    m: int = 0
+    if mp < 10:
+        m = mp + 3
+    else:
+        m = mp - 9
+    if m <= 2:
+        y += 1
+    return [y, m, d]
+
+
+# ---------------------------------------------------------------------------
+# Formatting helpers
+# ---------------------------------------------------------------------------
+
+def _zpad2(n: int) -> str:
+    if n < 10:
+        return "0" + str(n)
+    return str(n)
+
+
+def _zpad4(n: int) -> str:
+    s: str = str(n)
+    while len(s) < 4:
+        s = "0" + s
+    return s
+
+
+def _zpad6(n: int) -> str:
+    s: str = str(n)
+    while len(s) < 6:
+        s = "0" + s
+    return s
+
+
+def _parse_int_n(s: str, pos: int, n: int) -> int:
+    """Parse n decimal digits from s starting at pos."""
+    v: int = 0
+    i: int = 0
+    while i < n:
+        c: int = ord(s[pos + i]) - 48
+        v = v * 10 + c
+        i += 1
+    return v
+
+
+# ---------------------------------------------------------------------------
+# timedelta
+# ---------------------------------------------------------------------------
+
+class timedelta:
+    """Duration: days + seconds + microseconds (not normalised)."""
+
+    days: int
+    seconds: int
+    microseconds: int
+
+    def __init__(self, days: int = 0, seconds: int = 0, microseconds: int = 0) -> None:
+        self.days = days
+        self.seconds = seconds
+        self.microseconds = microseconds
+
+    def total_seconds(self) -> int:
+        """Total whole seconds: days * 86400 + seconds."""
+        return self.days * 86400 + self.seconds
+
+
+# ---------------------------------------------------------------------------
+# datetime
+# ---------------------------------------------------------------------------
+
+class datetime:
+    """Civil date and time, UTC."""
+
+    year: int
+    month: int
+    day: int
+    hour: int
+    minute: int
+    second: int
+    microsecond: int
+
+    def __init__(self, year: int, month: int, day: int, hour: int = 0, minute: int = 0, second: int = 0, microsecond: int = 0) -> None:
+        self.year = year
+        self.month = month
+        self.day = day
+        self.hour = hour
+        self.minute = minute
+        self.second = second
+        self.microsecond = microsecond
+
+    def isoformat(self) -> str:
+        """ISO 8601 string: YYYY-MM-DDTHH:MM:SS or with .ffffff microseconds."""
+        date_part: str = _zpad4(self.year) + "-" + _zpad2(self.month) + "-" + _zpad2(self.day)
+        time_part: str = _zpad2(self.hour) + ":" + _zpad2(self.minute) + ":" + _zpad2(self.second)
+        if self.microsecond != 0:
+            return date_part + "T" + time_part + "." + _zpad6(self.microsecond)
+        return date_part + "T" + time_part
+
+    def timestamp(self) -> int:
+        """Unix seconds (UTC)."""
+        days: int = _days_from_civil(self.year, self.month, self.day)
+        return days * 86400 + self.hour * 3600 + self.minute * 60 + self.second
+
+    def weekday(self) -> int:
+        """Day of week: 0 = Monday … 6 = Sunday. 1970-01-01 was a Thursday (3)."""
+        days: int = _days_from_civil(self.year, self.month, self.day)
+        wd: int = (days + 3) % 7
+        if wd < 0:
+            wd += 7
+        return wd
+
+    def add(self, delta: timedelta) -> datetime:
+        """Return a new datetime = self + delta."""
+        ts: int = self.timestamp() + delta.total_seconds()
+        us: int = self.microsecond + delta.microseconds
+        if us >= 1000000:
+            ts += 1
+            us -= 1000000
+        elif us < 0:
+            ts -= 1
+            us += 1000000
+        return _from_ts_us(ts, us)
+
+    def sub(self, delta: timedelta) -> datetime:
+        """Return a new datetime = self - delta."""
+        ts: int = self.timestamp() - delta.total_seconds()
+        us: int = self.microsecond - delta.microseconds
+        if us >= 1000000:
+            ts += 1
+            us -= 1000000
+        elif us < 0:
+            ts -= 1
+            us += 1000000
+        return _from_ts_us(ts, us)
+
+    def diff(self, other: datetime) -> timedelta:
+        """Return self - other as a timedelta (can be negative)."""
+        s1: int = self.timestamp()
+        s2: int = other.timestamp()
+        total_s: int = s1 - s2
+        total_us: int = self.microsecond - other.microsecond
+        if total_us < 0:
+            total_s -= 1
+            total_us += 1000000
+        d: int = total_s // 86400
+        rem: int = total_s % 86400
+        if rem < 0:
+            d -= 1
+            rem += 86400
+        return timedelta(d, rem, total_us)
+
+
+# ---------------------------------------------------------------------------
+# Module-level construction functions
+# ---------------------------------------------------------------------------
+
+def _from_ts_us(ts: int, us: int) -> datetime:
+    """Build a datetime from Unix seconds and a microseconds offset."""
+    days: int = ts // 86400
+    rem: int = ts % 86400
+    if rem < 0:
+        days -= 1
+        rem += 86400
+    ymd: list[int] = _civil_from_days(days)
+    hour: int = rem // 3600
+    rem2: int = rem % 3600
+    minute: int = rem2 // 60
+    second: int = rem2 % 60
+    return datetime(ymd[0], ymd[1], ymd[2], hour, minute, second, us)
+
+
+def from_timestamp(ts: int) -> datetime:
+    """UTC datetime from Unix seconds."""
+    return _from_ts_us(ts, 0)
+
+
+def now() -> datetime:
+    """Current UTC time.
+
+    STUB — returns 2024-01-01T00:00:00Z (Unix 1704067200).
+    Replace with a platform call when real wall-clock time is needed.
+    """
+    return from_timestamp(1704067200)
+
+
+def parse(s: str) -> datetime:
+    """Parse an ISO 8601 date/datetime string into a UTC datetime.
+
+    Accepts:
+      * "YYYY-MM-DD"
+      * "YYYY-MM-DDTHH:MM:SS"
+      * any of the above with optional ".ffffff" microseconds
+      * any of the above with optional "Z" or "+HH:MM" / "-HH:MM" UTC offset
+
+    The UTC offset, when present, is applied so the returned value is UTC.
+    """
+    n: int = len(s)
+    year: int = _parse_int_n(s, 0, 4)
+    month: int = _parse_int_n(s, 5, 2)
+    day: int = _parse_int_n(s, 8, 2)
+    if n <= 10:
+        return datetime(year, month, day)
+    hour: int = _parse_int_n(s, 11, 2)
+    minute: int = _parse_int_n(s, 14, 2)
+    second: int = _parse_int_n(s, 17, 2)
+    microsecond: int = 0
+    pos: int = 19
+    if pos < n and s[pos] == ".":
+        pos += 1
+        frac: int = 0
+        digits: int = 0
+        while pos < n and digits < 6:
+            cp: int = ord(s[pos]) - 48
+            if cp < 0 or cp > 9:
+                break
+            frac = frac * 10 + cp
+            digits += 1
+            pos += 1
+        while digits < 6:
+            frac *= 10
+            digits += 1
+        microsecond = frac
+    offset_s: int = 0
+    if pos < n:
+        tz: str = s[pos]
+        if tz == "+" or tz == "-":
+            oh: int = _parse_int_n(s, pos + 1, 2)
+            om: int = _parse_int_n(s, pos + 4, 2)
+            offset_s = oh * 3600 + om * 60
+            if tz == "-":
+                offset_s = 0 - offset_s
+    dt: datetime = datetime(year, month, day, hour, minute, second, microsecond)
+    if offset_s != 0:
+        dt = dt.sub(timedelta(0, offset_s))
+    return dt
