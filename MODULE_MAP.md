@@ -2,7 +2,7 @@
 
 ## Capabilities
 
-Distribution `tigr-selftest-71247` exposes `import selftest`.
+Distribution `tigr-datetime` will expose `import datetime`. No capability is released yet.
 
 | Capability | Public API | Verified targets |
 | --- | --- | --- |
