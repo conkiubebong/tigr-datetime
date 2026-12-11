@@ -1,10 +1,19 @@
 {
   "name": "tigr-selftest-71247",
   "description": "Self test of the release tool, it's tested.",
-  "latest": "",
-  "versions": {},
+  "latest": "v0.1.0",
+  "versions": {
+    "v0.1.0": {
+      "url": "https://github.com/conkiubebong/tigr-selftest-71247/releases/download/v0.1.0/tigr-selftest-71247-v0.1.0.zip",
+      "sha256": "1d77a137a8e9e20ffc84a5f7fde399c04d640287e94c485a8373234234147ae5",
+      "date": "2026-12-12",
+      "dependencies": {}
+    }
+  },
   "imports": [
     "selftest"
   ],
-  "verified_targets": []
+  "verified_targets": [
+    "windows-x64"
+  ]
 }
